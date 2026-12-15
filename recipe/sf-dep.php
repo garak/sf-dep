@@ -237,7 +237,15 @@ task('deploy:fpm:clear', static function (): void {
     }
     foreach (get('cachetool_options') as $option) {
         // Path-scoped: other apps on the same FPM master keep their OPcache.
-        run("cd {{release_or_current_path}} && {{bin/php}} {{bin/cachetool}} opcache:invalidate:scripts --force $option {{deploy_path}}");
+        try {
+            run("cd {{release_or_current_path}} && {{bin/php}} {{bin/cachetool}} opcache:invalidate:scripts --force $option {{deploy_path}}");
+        } catch (Exception\RunException $e) {
+            // Full cache: OPcache already scheduled a restart that drops every script, so nothing is left to invalidate.
+            if (!\str_contains($e->getOutput().$e->getErrorOutput(), 'OPCache is restart')) {
+                throw $e;
+            }
+            warning('OPcache restart pending (cache full?): invalidation skipped. Consider raising opcache.memory_consumption.');
+        }
         if (get('cachetool_clear_apcu')) {
             run("cd {{release_or_current_path}} && {{bin/php}} {{bin/cachetool}} apcu:cache:clear $option");
         }
